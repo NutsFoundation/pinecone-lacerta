@@ -1,0 +1,1 @@
+"""Pinecone service registration contracts."""

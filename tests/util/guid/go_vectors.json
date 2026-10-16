@@ -1,0 +1,40 @@
+{
+  "allocations": [
+    {"layout": [28, 22, 13], "delta": 1, "worker": 42, "sequence": 3, "int64": 34360082435, "explainUTC": {"UID": "34360082435", "timestamp": "2026-07-01 00:00:01", "workerId": "42", "sequence": "3"}},
+    {"layout": [29, 21, 13], "delta": 1, "worker": 42, "sequence": 3, "int64": 17180213251, "explainUTC": {"UID": "17180213251", "timestamp": "2026-07-01 00:00:01", "workerId": "42", "sequence": "3"}},
+    {"layout": [40, 21, 2], "delta": 1, "worker": 42, "sequence": 3, "int64": 8388779, "explainUTC": {"UID": "8388779", "timestamp": "2026-07-01 00:00:01", "workerId": "42", "sequence": "3"}}
+  ],
+  "i64": [
+    {"int64": 0, "text": "0000000-000000-0000", "be": "0000000000000000", "le": "0000000000000000", "hash": 0, "delta": 0, "worker": 0, "sequence": 0},
+    {"int64": 1, "text": "0000000-000000-0001", "be": "0000000000000001", "le": "0100000000000000", "hash": 1, "delta": 0, "worker": 0, "sequence": 1},
+    {"int64": -1, "text": "3fffffff-1fffff-1fff", "be": "ffffffffffffffff", "le": "ffffffffffffffff", "hash": 18446744073709551615, "delta": 1073741823, "worker": 2097151, "sequence": 8191},
+    {"int64": -9223372036854775808, "text": "20000000-000000-0000", "be": "8000000000000000", "le": "0000000000000080", "hash": 9223372036854775808, "delta": 536870912, "worker": 0, "sequence": 0},
+    {"int64": 9223372036854775807, "text": "1fffffff-1fffff-1fff", "be": "7fffffffffffffff", "le": "ffffffffffffff7f", "hash": 9223372036854775807, "delta": 536870911, "worker": 2097151, "sequence": 8191},
+    {"int64": 34360082439, "text": "0000002-00002a-0007", "be": "0000000800054007", "le": "0740050008000000", "hash": 34360082439, "delta": 2, "worker": 42, "sequence": 7},
+    {"int64": 51539607552, "text": "0000003-000000-0000", "be": "0000000c00000000", "le": "000000000c000000", "hash": 51539607552, "delta": 3, "worker": 0, "sequence": 0}
+  ],
+  "parse64": [
+    {"input": "0000002-00002a-0007", "int64": 34360082439, "valid": true},
+    {"input": " 1-2-3", "int64": 17179885571, "valid": true},
+    {"input": "1- 2- 3", "int64": 17179885571, "valid": true},
+    {"input": "1 -2-3", "valid": false},
+    {"input": "1-2-3trailing", "int64": 17179885571, "valid": true},
+    {"input": "-1-2-3", "int64": -17179852797, "valid": true},
+    {"input": "+1-+2-+3", "int64": 17179885571, "valid": true},
+    {"input": "0x1-2-3", "valid": false},
+    {"input": "1-2-0x3", "int64": 17179885568, "valid": true},
+    {"input": "1-2-3_4", "int64": 17179885571, "valid": true},
+    {"input": "1-2-3\n", "int64": 17179885571, "valid": true},
+    {"input": "\n1-2-3", "valid": false},
+    {"input": "1-\n2-3", "valid": false},
+    {"input": "1-2", "valid": false},
+    {"input": "8000000000000000-2-3", "valid": false},
+    {"input": "1--2-3", "int64": -16381, "valid": true}
+  ],
+  "uuid": [
+    {"text": "00000000-0000-0000-0000-000000000000", "be": "00000000000000000000000000000000", "le": "00000000000000000000000000000000", "hash": 9808874869469701221, "int64": -8637869204239850395, "high": 0, "low": 0},
+    {"text": "019e62b9-62c0-7e08-a9a7-f2df92900001", "be": "019e62b962c07e08a9a7f2df92900001", "le": "01009092dff2a7a9087ec062b9629e01", "hash": 11653626234708371673, "int64": -6793117839001179943, "high": 116639188723465736, "low": 12225006755571040257},
+    {"text": "00112233-4455-6677-8899-aabbccddeeff", "be": "00112233445566778899aabbccddeeff", "le": "ffeeddccbbaa99887766554433221100", "hash": 5954774151269662453, "int64": 5954774151269662453, "high": 4822678189205111, "low": 9843086184167632639},
+    {"text": "ffffffff-ffff-ffff-ffff-ffffffffffff", "be": "ffffffffffffffffffffffffffffffff", "le": "ffffffffffffffffffffffffffffffff", "hash": 15447475403222018133, "int64": -2999268670487533483, "high": 18446744073709551615, "low": 18446744073709551615}
+  ]
+}

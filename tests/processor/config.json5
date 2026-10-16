@@ -1,0 +1,33 @@
+{
+  System: {
+    name: "PythonManhattanProcessor",
+    Odin: {
+      GrpcControl: {
+        enable: true,
+        host: "127.0.0.1",
+        port: 5888,
+        insecure: true,
+        // Omitted clientId/clientGuid are allocated once by the SDK.
+        clientPath: "/trident/processor",
+        autoReconnect: true,
+        // HTTP/2 pings are separate from Odin's application heartbeat.
+        keepAliveTimeSec: 3600,
+        keepAliveTimeoutSec: 10,
+        enableHeartbeat: true,
+        heartbeatIntervalMillis: 1000,
+      },
+      Legionary: {
+        enable: true,
+        nodeName: "b-ser-lizard-king-trident",
+        rejoinOnControlReady: true,
+      },
+      Praetor: { enable: false },
+    },
+    Proc: { execution: { enable: false } },
+    Tracer: {
+      consoleTrace: true,
+      infoPath: "../../build/processor/logs/info.log",
+      errorPath: "../../build/processor/logs/error.log",
+    },
+  },
+}
