@@ -7,6 +7,7 @@ from heist.artifact.api.models import (
     RuntimeConfig, TerminationReason, positive_seconds,
 )
 from heist.artifact.runtime.loading import invoke, load_entry
+from pinecone.logging import bind_context
 
 if TYPE_CHECKING:
     from heist.artifact.worker.parent import SubprocessRunner
@@ -52,6 +53,7 @@ class ArtifactExecution:
         if not self.context.stop_requested.is_set():
             self.state = ExecutionState.Running
         self._started.set()
+        self.context.logger.info("Artifact running", extra={"pinecone_context": {"os_pid": os_pid}})
 
     async def _drive(self) -> None:
         acquired = False
@@ -69,9 +71,10 @@ class ArtifactExecution:
                 acquired = not acquire.cancelled() and acquire.exception() is None
             if not self.context.stop_requested.is_set():
                 if self.mode == ExecutionMode.InProcess:
-                    function = load_entry(self.artifact, self.entry)
-                    self._mark_running()
-                    self._business = asyncio.create_task(invoke(function, self.context))
+                    with bind_context(**self.context.log_context):
+                        function = load_entry(self.artifact, self.entry)
+                        self._mark_running()
+                        self._business = asyncio.create_task(invoke(function, self.context))
                     code, error = await self._business
                 else:
                     from heist.artifact.worker.parent import SubprocessRunner
@@ -101,6 +104,11 @@ class ArtifactExecution:
                 self.guid, reason, code, self.start_time_millis, time.time_ns() // 1_000_000, error, self.os_pid,
             )
             self.state = ExecutionState.Finished
+            self.context.logger.log(
+                20 if reason == TerminationReason.Completed else 40,
+                "Artifact finished: reason=%s exit_code=%s", reason.value, code,
+                extra={"remote_exception": error, "pinecone_context": {"os_pid": self.os_pid}},
+            )
             self._started.set()
             self._done.set()
 

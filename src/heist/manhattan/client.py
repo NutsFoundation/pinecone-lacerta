@@ -3,6 +3,8 @@ from datetime import datetime
 from typing import Any
 
 from heist.manhattan.models import (
+    HeistDispatchRequest,
+    HeistDispatchResult,
     HeistInstanceStatus,
     HeistRegistration,
     HeistTask,
@@ -12,11 +14,16 @@ from heist.manhattan.models import (
     ResidentTaskPage,
 )
 from heist.manhattan.transport import JsonTransport, UrllibJsonTransport
+from heist.manhattan.schemes import SchemeClientOperations
 from pinecone.service.identity import ServiceIdentity
 from pinecone.util.guid import GuidAllocator, UUIDV7GuidAllocator
 
 
-class ManhattanClient:
+class HeistDispatchRejectedError(RuntimeError):
+    """The dispatch endpoint explicitly rejected the request."""
+
+
+class ManhattanClient(SchemeClientOperations):
     def __init__(
         self,
         endpoint_root: str,
@@ -29,6 +36,18 @@ class ManhattanClient:
         self.endpoint_root = root
         self.transport = transport or UrllibJsonTransport()
         self.guid_allocator = guid_allocator if guid_allocator is not None else UUIDV7GuidAllocator()
+
+    async def dispatch(self, request: HeistDispatchRequest) -> HeistDispatchResult:
+        if not isinstance(request, HeistDispatchRequest):
+            raise TypeError("request must be a HeistDispatchRequest")
+        payload = await self.transport.post(
+            f"{self.endpoint_root}/api/manhattan/heist/sdk/dispatch", request.to_dict(),
+        )
+        try:
+            data = self._unwrap(payload)
+        except RuntimeError as exc:
+            raise HeistDispatchRejectedError(str(exc)) from exc
+        return HeistDispatchResult.from_dict(data)
 
     async def register_task(
         self,

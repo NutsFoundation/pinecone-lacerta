@@ -4,6 +4,69 @@ from typing import Any
 
 
 @dataclass(frozen=True)
+class HeistDispatchRequest:
+    heist_task_guid: str
+    processor_identifier: str | None = None
+    affinity_processor: str | None = None
+
+    def __post_init__(self) -> None:
+        for field in ("heist_task_guid", "processor_identifier", "affinity_processor"):
+            value = getattr(self, field)
+            if value is not None and not isinstance(value, str):
+                raise ValueError(f"{field} must be a string or null")
+            normalized = value.strip() if value is not None else ""
+            if field == "heist_task_guid" and not normalized:
+                raise ValueError("heist_task_guid is required")
+            if len(normalized) > 128:
+                raise ValueError(f"{field} must be at most 128 characters")
+            if any(ord(character) < 32 for character in normalized):
+                raise ValueError(f"{field} must not contain control characters")
+            object.__setattr__(self, field, normalized or None)
+
+    def to_dict(self) -> dict[str, str]:
+        body = {"heistTaskGuid": self.heist_task_guid}
+        if self.processor_identifier is not None:
+            body["processorIdentifier"] = self.processor_identifier
+        if self.affinity_processor is not None:
+            body["affinityProcessor"] = self.affinity_processor
+        return body
+
+
+@dataclass(frozen=True)
+class HeistDispatchResult:
+    accepted: bool
+    message: str = ""
+    processor_identifier: str | None = None
+    client_id: int | None = None
+    process_id: str | None = None
+    heist_name: str | None = None
+    image_address: str | None = None
+    instance_guid: str | None = None
+    ins_root_guid: str | None = None
+
+    @classmethod
+    def from_dict(cls, body: dict[str, Any]) -> "HeistDispatchResult":
+        if not isinstance(body, dict) or type(body.get("accepted")) is not bool:
+            raise RuntimeError("Manhattan dispatch response must contain a boolean accepted field")
+        strings = {}
+        for field, wire_name in (
+            ("message", "message"), ("processor_identifier", "processorIdentifier"),
+            ("process_id", "processId"), ("heist_name", "heistName"),
+            ("image_address", "imageAddress"), ("instance_guid", "instanceGuid"),
+            ("ins_root_guid", "insRootGuid"),
+        ):
+            value = body.get(wire_name)
+            if value is not None and not isinstance(value, str):
+                raise RuntimeError(f"Manhattan dispatch response {wire_name} must be a string or null")
+            strings[field] = value if field == "message" or value is None else value.strip() or None
+        strings["message"] = strings["message"] or ""
+        client_id = body.get("clientId")
+        if client_id is not None and type(client_id) is not int:
+            raise RuntimeError("Manhattan dispatch response clientId must be an integer or null")
+        return cls(accepted=body["accepted"], client_id=client_id, **strings)
+
+
+@dataclass(frozen=True)
 class HeistTask:
     task_guid: str
     heist_name: str

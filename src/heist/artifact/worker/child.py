@@ -11,6 +11,9 @@ import traceback
 from heist.artifact.api.models import ArtifactContext, PreparedArtifact
 from heist.artifact.runtime.loading import invoke, load_entry
 from heist.artifact.worker.protocol import VERSION, encode, receive_blocking
+from heist.scheme import SchemeSnapshot
+from pinecone.logging import bind_context, configure_worker_logging, context_logger
+from pinecone.logging.context import clean_context
 
 
 async def execute(connection: socket.socket, request: dict) -> int:
@@ -19,8 +22,11 @@ async def execute(connection: socket.socket, request: dict) -> int:
         spec["sha256"], Path(spec["site"]), spec["name"], spec["version"],
         tuple(tuple(item) for item in spec["entry_points"]), tuple(spec["top_levels"]),
     )
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-    context = ArtifactContext(request["guid"], request["arguments"], logging.getLogger(request["guid"]))
+    configure_worker_logging()
+    identity = {**clean_context(request.get("log_context")), "execution_guid": request["guid"]}
+    context = ArtifactContext(request["guid"], request["arguments"],
+                              context_logger(logging.getLogger("heist.worker"), **identity), log_context=identity,
+                              scheme=SchemeSnapshot.from_dict(request["scheme"]) if request.get("scheme") is not None else None)
     loop = asyncio.get_running_loop()
     business: asyncio.Task | None = None
 
@@ -46,13 +52,15 @@ async def execute(connection: socket.socket, request: dict) -> int:
             loop.add_signal_handler(signum, stop)
     try:
         sys.argv = [f"{artifact.name}:{request['entry']}"]
-        function = load_entry(artifact, request["entry"])
-        connection.sendall(encode({"type": "running"}))
-        business = asyncio.create_task(invoke(function, context))
+        with bind_context(**identity):
+            function = load_entry(artifact, request["entry"])
+            connection.sendall(encode({"type": "running"}))
+            business = asyncio.create_task(invoke(function, context))
         code, error = await business
         connection.sendall(encode({"type": "result", "exit_code": code, "error": error}))
         return code
     except BaseException as exc:
+        context.logger.exception("Artifact worker failed")
         connection.sendall(encode({
             "type": "error", "error": "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))[-32768:],
         }))
@@ -76,6 +84,7 @@ def main() -> None:
     except BaseException:
         traceback.print_exc()
     finally:
+        logging.shutdown()
         sys.stdout.flush()
         sys.stderr.flush()
     # A completed artifact cannot keep its worker alive with stray user threads/tasks.

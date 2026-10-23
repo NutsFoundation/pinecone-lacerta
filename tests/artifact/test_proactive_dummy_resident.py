@@ -35,6 +35,9 @@ class ResidentManhattanTransport:
         self.instance_reports: list[dict] = []
 
     async def get(self, url: str, params: dict | None = None):
+        if url.endswith("/api/v2/heist/task/get-by-guid"):
+            assert params == {"guid": TASK_GUID}
+            return {"code": 200, "data": {**self.task, "appliedSchemeGuid": None}}
         assert url.endswith("/api/manhattan/heist/sdk/tasks/resident")
         assert params == {"serviceGuid": SERVICE_GUID, "page": 1, "limit": 1}
         records = [] if self.task is None else [self.task]
@@ -106,7 +109,7 @@ async def main(context):
         processor = ManhattanProcessor(
             "proactive-dummy-resident",
             config,
-            images=(PythonArtifactImage(runtime),),
+            images=(PythonArtifactImage(runtime, manhattan=manhattan),),
         )
 
         try:

@@ -7,6 +7,7 @@ import math
 from pathlib import Path
 import re
 from typing import Any
+from heist.scheme import SchemeSnapshot
 
 
 class ExecutionMode(str, Enum):
@@ -96,6 +97,8 @@ class ArtifactContext:
     logger: logging.Logger
     stop_requested: asyncio.Event = field(default_factory=asyncio.Event)
     services: object | None = None
+    log_context: dict[str, str] = field(default_factory=dict)
+    scheme: SchemeSnapshot | None = None
 
 
 @dataclass(frozen=True)

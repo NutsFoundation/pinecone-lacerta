@@ -7,7 +7,10 @@ from heist.artifact.api.models import ArtifactContext, ArtifactRef, ExecutionMod
 from heist.artifact.runtime.execution import ArtifactExecution
 from heist.artifact.store.cache import ArtifactStore
 from heist.artifact.store.source import ArtifactObjectReader
+from heist.scheme import SchemeSnapshot
 from pinecone.util.guid import GuidAllocator, UUIDV7GuidAllocator
+from pinecone.logging import context_logger
+from pinecone.logging.context import clean_context
 
 
 class ArtifactRuntime:
@@ -34,6 +37,8 @@ class ArtifactRuntime:
     async def start(
         self, artifact: PreparedArtifact, *, entry: str = "main", mode: ExecutionMode,
         arguments: dict | None = None, services: object | None = None, timeout_seconds: float | None = None,
+        log_context: dict | None = None,
+        scheme: SchemeSnapshot | None = None,
     ) -> ArtifactExecution:
         if self._closed:
             raise RuntimeError("Artifact runtime is closed")
@@ -48,12 +53,18 @@ class ArtifactRuntime:
         if len(self._executions) >= self.config.max_records:
             raise RuntimeError("Artifact execution record limit reached; forget completed executions explicitly")
         payload = json.dumps(arguments if arguments is not None else {}, allow_nan=False)
+        if scheme is not None:
+            if not isinstance(scheme, SchemeSnapshot):
+                raise TypeError("scheme must be a SchemeSnapshot or None")
+            scheme = SchemeSnapshot.from_dict(scheme.to_dict())
         if len(payload.encode("utf-8")) > 256 * 1024 or not isinstance(arguments if arguments is not None else {}, dict):
             raise ValueError("Artifact arguments must be a JSON object of at most 256 KiB")
         guid = str(self.guid_allocator.next_guid())
         if not UUID(guid).int or guid in self._executions:
             raise ValueError("Execution allocator returned a zero or duplicate GUID")
-        context = ArtifactContext(guid, json.loads(payload), self.logger.getChild(guid), services=services)
+        identity = {**clean_context(log_context), "execution_guid": guid}
+        context = ArtifactContext(guid, json.loads(payload), context_logger(self.logger, **identity),
+                                  services=services, log_context=identity, scheme=scheme)
         execution = ArtifactExecution(artifact, entry, mode, context, self.config, self._slots, timeout_seconds)
         self._executions[guid] = execution
         return execution

@@ -1,6 +1,9 @@
 import asyncio
+import codecs
 from dataclasses import asdict
 import os
+import json
+import logging
 from pathlib import Path
 import secrets
 import sys
@@ -19,6 +22,7 @@ class SubprocessRunner:
         self.writer: asyncio.StreamWriter | None = None
         self._kill_requested = False
         self.exit_code: int | None = None
+        self.worker_pid: int | None = None
 
     async def run(
         self, artifact: PreparedArtifact, entry: str, context: ArtifactContext,
@@ -61,7 +65,7 @@ class SubprocessRunner:
                 stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
                 start_new_session=sys.platform != "win32",
             )
-            drains = [asyncio.create_task(self._drain(stream, work / name)) for stream, name in (
+            drains = [asyncio.create_task(self._drain(stream, work / name, context)) for stream, name in (
                 (self.process.stdout, "stdout.log"), (self.process.stderr, "stderr.log"),
             )]
             reader, self.writer, hello = await asyncio.wait_for(connection, self.config.startup_timeout_seconds)
@@ -76,6 +80,7 @@ class SubprocessRunner:
                 )
             # Windows venv python.exe can be a redirector with a different worker PID.
             self.tree = ProcessTree(hello["pid"])
+            self.worker_pid = hello["pid"]
             if self._kill_requested or context.stop_requested.is_set():
                 self.tree.kill()
                 return await self.process.wait(), "Stopped before worker initialization"
@@ -84,6 +89,8 @@ class SubprocessRunner:
             self.writer.write(encode({
                 "type": "execute", "artifact": spec, "guid": context.execution_guid,
                 "entry": entry, "arguments": context.arguments,
+                "log_context": context.log_context,
+                "scheme": context.scheme.to_dict() if context.scheme is not None else None,
             }))
             await self.writer.drain()
             if context.stop_requested.is_set():
@@ -126,27 +133,63 @@ class SubprocessRunner:
                     pass
             await asyncio.gather(*drains)
 
-    async def _drain(self, stream: asyncio.StreamReader, path: Path) -> None:
+    async def _drain(self, stream: asyncio.StreamReader, path: Path, context: ArtifactContext) -> None:
         remaining = self.config.log_limit_bytes
         failure = None
         output = None
+        decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+        pending = ""
+        cap_reported = False
+
+        def emit(line, truncated=False):
+            level, message, exception = logging.INFO, line, ""
+            try:
+                value = json.loads(line)
+                if isinstance(value, dict) and value.get("schema_version") == 1 and isinstance(value.get("message"), str):
+                    message = value["message"]
+                    level = {"DEBUG": 10, "INFO": 20, "WARNING": 30, "ERROR": 40, "CRITICAL": 50}.get(value.get("level"), 20)
+                    exception = str(value.get("exception") or "")
+                    truncated |= bool(value.get("truncated"))
+            except (ValueError, TypeError):
+                pass
+            context.logger.log(level, "%s", message, extra={
+                "log_stream": path.stem, "remote_exception": exception, "log_truncated": truncated,
+                "pinecone_context": {"os_pid": self.worker_pid},
+            })
+
         try:
             output = path.open("wb")
         except OSError as exc:
             failure = exc
+            context.logger.warning("Raw output file unavailable: %s", exc)
         try:
             while chunk := await stream.read(65536):
                 if remaining > 0 and failure is None:
                     try:
                         output.write(chunk[:remaining])
+                        output.flush()
                         remaining -= min(remaining, len(chunk))
                     except OSError as exc:
                         failure = exc
+                        context.logger.warning("Raw output write failed: %s", exc)
+                if remaining == 0 and not cap_reported:
+                    cap_reported = True
+                    context.logger.warning("Raw %s reached its byte limit; structured capture continues", path.name)
+                pending += decoder.decode(chunk)
+                while "\n" in pending or len(pending) >= 65536:
+                    end = pending.find("\n")
+                    if 0 <= end < 65536:
+                        emit(pending[:end].rstrip("\r"))
+                        pending = pending[end + 1:]
+                    else:
+                        emit(pending[:32768], truncated=True)
+                        pending = pending[32768:]
+            pending += decoder.decode(b"", final=True)
+            if pending:
+                emit(pending)
         finally:
             if output is not None:
                 output.close()
-        if failure is not None:
-            raise failure
 
     async def request_stop(self) -> None:
         if self.writer is not None and not self.writer.is_closing():

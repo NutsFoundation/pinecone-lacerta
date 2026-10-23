@@ -119,7 +119,7 @@ async def run(args: argparse.Namespace) -> int:
         processor = ManhattanProcessor(
             args.processor_name,
             control,
-            images=(PythonArtifactImage(runtime),),
+            images=(PythonArtifactImage(runtime, manhattan=manhattan),),
         )
         try:
             registration = (await heistotron.register_local_tasks(

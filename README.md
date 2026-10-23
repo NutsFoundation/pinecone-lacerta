@@ -1,6 +1,9 @@
 # pinecone-lacerta
 Pinecone for Python
 
+For typed task dispatch through the official HTTP SDK, see
+[Manhattan Heist Dispatch](docs/manhattan-dispatch.md).
+
 ## Odin Processor Registration
 
 Install the optional transport dependencies with `pip install -e ".[odin]"`.
@@ -157,6 +160,16 @@ The shared JetBrains `Processor` run configuration in `.run/Processor.run.xml`
 uses the project's Windows `.venv` interpreter and sets `PYTHONPATH` to `src`
 only. Automatic content/source-root injection is disabled, preventing other
 verification environments from supplying incompatible native extensions.
+
+## Lightweight Heist Schemes
+
+The official `ManhattanClient` manages existing central scheme documents and
+task bindings. `PythonArtifactImage(runtime, manhattan=client)` resolves a
+task's binding at process start and passes a validated `context.scheme`
+snapshot into the artifact, including subprocess workers. Bound schemes with
+unsupported configuration or enabled hooks fail before artifact execution.
+See [Lightweight Heist Schemes](docs/lightweight-schemes.md) for the supported
+HTTP configuration, proxy modes, bounded retries and management API.
 
 ## GUID Allocators
 
