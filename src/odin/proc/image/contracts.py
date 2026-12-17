@@ -1,6 +1,8 @@
 from dataclasses import dataclass
 from typing import Protocol
 
+from odin.proc.image.scenario import TaskInstantiationScenario
+
 
 @dataclass(frozen=True)
 class ProcessCommand:
@@ -10,6 +12,13 @@ class ProcessCommand:
     arguments: tuple[str, ...] = ()
     environment: tuple[tuple[str, str], ...] = ()
     working_directory: str = ""
+
+    @property
+    def instantiation_scenario(self) -> TaskInstantiationScenario | None:
+        return TaskInstantiationScenario.from_environment(self.environment, required=False)
+
+    def require_instantiation_scenario(self) -> TaskInstantiationScenario:
+        return TaskInstantiationScenario.from_environment(self.environment)
 
 
 @dataclass(frozen=True)

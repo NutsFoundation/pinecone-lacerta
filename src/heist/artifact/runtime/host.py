@@ -50,6 +50,8 @@ class ArtifactRuntime:
             raise ValueError("Host services cannot cross the subprocess boundary")
         if timeout_seconds is not None:
             positive_seconds(timeout_seconds)
+        for old_guid,old in tuple(self._executions.items()):
+            if old.result is not None:self._executions.pop(old_guid,None)
         if len(self._executions) >= self.config.max_records:
             raise RuntimeError("Artifact execution record limit reached; forget completed executions explicitly")
         payload = json.dumps(arguments if arguments is not None else {}, allow_nan=False)
@@ -67,10 +69,12 @@ class ArtifactRuntime:
                                   services=services, log_context=identity, scheme=scheme)
         execution = ArtifactExecution(artifact, entry, mode, context, self.config, self._slots, timeout_seconds)
         self._executions[guid] = execution
+        execution._task.add_done_callback(lambda task:self._executions.pop(guid,None) if execution.result is not None else None)
         return execution
 
     def forget(self, execution_guid: str) -> None:
-        execution = self._executions[execution_guid]
+        execution = self._executions.get(execution_guid)
+        if execution is None:return
         if execution.result is None:
             raise RuntimeError("Cannot forget an active execution")
         del self._executions[execution_guid]

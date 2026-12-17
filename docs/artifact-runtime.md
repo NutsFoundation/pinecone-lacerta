@@ -149,9 +149,26 @@ are inherited; do not run untrusted artifacts with privileged host credentials.
 Each run retains `<work_root>/<execution_guid>/stdout.log` and `stderr.log`.
 Files are capped while streams continue to drain. Workspace/log retention and
 cache eviction are explicit host policies; no automatic deletion of pinned or
-potentially in-use versions is attempted. `forget(guid)` releases completed
-execution records, not logs or imported modules. Record limits reject new
-admissions instead of silently losing idempotency/diagnostic history.
+potentially in-use versions is attempted. Completed artifact executions are
+automatically removed from the runtime's active map. `forget(guid)` is an
+idempotent explicit release, not deletion of logs or imported modules.
+`max_records` bounds unfinished execution objects, never lifetime execution count.
+
+The process control adapter persists command hashes, request aliases and terminal
+snapshots in a local SQLite WAL journal before releasing process handles and
+monitors. Production hosts supply a stable `journal_path`; temporary SDK instances
+use an isolated disk journal. Stored arguments/environment values are not copied
+into the journal. Terminal queries and duplicate creates read the snapshot without
+restarting business code. An unfinished identity recovered after host loss fails
+with `PROCESS_STATE_UNCERTAIN`, requiring reconciliation before any retry.
+
+Terminal replay reads at most 32 pending receipts per cycle, every 60 seconds.
+The Manhattan collector confirms durable completion through the existing instance
+API, matching instance GUID, remote PID, terminal state and exit code; transport
+send success alone does not acknowledge a receipt. Confirmed compact identities
+remain available for late deduplication. Historical journal deletion is not
+automatic. New reservations stop if the local journal disk has less than 64 MiB
+free. No per-heartbeat history scan or central database polling was added.
 
 `stop` requests cooperation over IPC and escalates to process-tree termination;
 `kill` forces termination directly. Windows uses a Job Object with

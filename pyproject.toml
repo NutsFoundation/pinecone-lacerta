@@ -4,15 +4,15 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pinecone-lacerta"
-version = "0.1.0"
+version = "0.1.4"
 description = "Pinecone runtime and Heist SDK for Python."
 requires-python = ">=3.10"
-dependencies = ["uuid6>=2024.7.10,<2026"]
+dependencies = ["uuid6>=2024.7.10,<2026", "filelock>=3.16,<4", "psutil>=6,<8"]
 
 [project.optional-dependencies]
 corsair = ["httpx>=0.28,<1"]
 scheme = ["json5>=0.12,<1", "httpx>=0.28,<1"]
-artifact = ["installer>=0.7,<1", "packaging>=24,<27", "filelock>=3.16,<4", "json5>=0.12,<1", "httpx>=0.28,<1", "pywin32>=308; sys_platform == 'win32'"]
+artifact = ["installer>=0.7,<1", "packaging>=24,<27", "filelock>=3.16,<4", "psutil>=6,<8", "json5>=0.12,<1", "httpx>=0.28,<1", "pywin32>=308; sys_platform == 'win32'"]
 odin = ["grpcio>=1.78,<2", "protobuf>=6.31.1,<7", "json5>=0.12,<1"]
 dev = ["grpcio-tools==1.78.0", "pytest>=8,<9", "build>=1,<2", "setuptools>=68"]
 

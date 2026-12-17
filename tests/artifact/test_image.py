@@ -1,5 +1,6 @@
 import asyncio
 from dataclasses import replace
+import json
 from uuid import uuid4
 
 import pytest
@@ -17,6 +18,57 @@ def command(ref, **kwargs):
     return ProcessCommand("", "artifact-test", ref.source, (
         f"--artifact.sha256={ref.sha256}", "--artifact.entry=main",
     ), **kwargs)
+
+
+def test_reconnect_reports_natural_completion_without_another_command(runtime, wheel_factory, tmp_path):
+    ref = wheel_factory('''import asyncio
+from pathlib import Path
+async def main(context):
+    Path(context.arguments['started']).write_text('ready')
+    while not Path(context.arguments['release']).exists():
+        await asyncio.sleep(0.01)
+    return 0
+''')
+
+    async def check():
+        peer = OdinPeer()
+        port = await peer.start()
+        config = GrpcControlConfig('127.0.0.1', port, 124, str(uuid4()), '/tests/reconnect-natural',
+            insecure=True, heartbeat_interval_seconds=0.03,
+            reconnect_initial_seconds=0.02, reconnect_max_seconds=0.05)
+        processor = ManhattanProcessor('natural-completion-test', config, images=(PythonArtifactImage(runtime),))
+        started, release = tmp_path / 'started', tmp_path / 'release'
+        try:
+            await processor.start(timeout=3)
+            frame = wire.RemoteProcessControlFrame(
+                frame_guid=str(uuid4()), client_id=config.client_id, frame_type=wire.VITALIZE_REMOTE_PROCESS,
+                uprocess_mirror=wire.UProcessMirror(process_name='natural-completion', image_path=ref.source,
+                    arguments=(*command(ref).arguments, '--artifact.arguments=' + json.dumps({
+                        'started': str(started), 'release': str(release)}))))
+            await peer.streams[-1].put(frame)
+            await eventually(lambda: any(f.correlation_guid == frame.frame_guid for f in peer.frames), timeout=10)
+            reply = next(f for f in peer.frames if f.correlation_guid == frame.frame_guid)
+            assert reply.command_result.success, reply
+            pid = reply.command_result.process_runtime_meta.pid
+            await eventually(started.exists, timeout=10)
+            await peer.streams[-1].put(None)
+            await eventually(lambda: len(peer.joins) == 2, timeout=5)
+            # Do not send QUERY/START/SIGNAL: those re-arm monitoring and can
+            # hide loss of ownership when the old transport waiter is cancelled.
+            release.write_text('finish')
+            await eventually(lambda: any(f.frame_type == wire.PROCESS_TERMINATED
+                and f.process_runtime_meta.pid == pid for f in peer.frames), timeout=10)
+            terminal = next(f for f in peer.frames if f.frame_type == wire.PROCESS_TERMINATED
+                            and f.process_runtime_meta.pid == pid)
+            assert terminal.process_runtime_meta.termination_status == 'Expected'
+            assert processor.image_manager.journal.get(pid)['snapshot'] is not None
+        finally:
+            release.write_text('finish')
+            await processor.stop()
+            await runtime.close()
+            await peer.stop()
+
+    asyncio.run(check())
 
 
 def test_image_create_start_idempotency_query_and_rejection(runtime, wheel_factory):
@@ -114,8 +166,9 @@ def test_control_releases_forgotten_process_monitors(runtime, wheel_factory):
                     kind == wire.PROCESS_TERMINATED and correlation == frame.frame_guid
                     for kind, correlation, _ in sent
                 ))
-                assert len(control.started) == 1
-                assert len(session._monitors) == 1
+                await asyncio.sleep(0)
+                assert not control.started
+                assert not session._monitors
                 manager.forget(handle.pid)
             await session.submit(wire.RemoteProcessControlFrame(
                 frame_guid=str(uuid4()), frame_type=wire.CONTAIN_PROCESS,

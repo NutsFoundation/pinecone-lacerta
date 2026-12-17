@@ -34,6 +34,7 @@ class Processor:
         tracer: TracerConfig | None = None,
         images: tuple[ProcessImage, ...] = (),
         execution_capabilities: tuple[str, ...] | None = None,
+        journal_path: str | Path | None = None,
     ) -> None:
         self.node_name = node_name
         self._stop_requested = asyncio.Event()
@@ -49,7 +50,7 @@ class Processor:
         if tracer is not None and logger is None:
             self._tracer = ProcessorTracer(f"odin.processor.{node_name}.{control_config.client_id}", tracer)
         self.logger = logger if logger is not None else self._tracer.logger if self._tracer else logging.getLogger(__name__)
-        self.image_manager = ProcessImageManager(images, guid_allocator=self.guid_allocator) if images else None
+        self.image_manager = ProcessImageManager(images, guid_allocator=self.guid_allocator, journal_path=journal_path) if images else None
         control = GrpcRemoteProcessManagerClient(
             control_config, guid_allocator=self.guid_allocator, logger=self.logger, image_manager=self.image_manager,
         )

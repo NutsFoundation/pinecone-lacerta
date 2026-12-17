@@ -36,18 +36,24 @@ class SubprocessRunner:
         drains = []
 
         async def accept(reader, writer):
+            handed_off = False
             try:
                 hello = await asyncio.wait_for(receive(reader), self.config.startup_timeout_seconds)
                 if hello.get("token") != token or connection.done():
                     raise ValueError("Invalid worker handshake")
                 connection.set_result((reader, writer, hello))
-                return
+                handed_off = True
             except Exception:
-                writer.close()
-                try:
-                    await writer.wait_closed()
-                except (ConnectionError, OSError):
-                    pass
+                pass
+            finally:
+                # Cancelled handshakes also own a connection; do not leave it
+                # open while Server.wait_closed() waits for all clients.
+                if not handed_off:
+                    writer.close()
+                    try:
+                        await writer.wait_closed()
+                    except (ConnectionError, OSError):
+                        pass
 
         def connected(reader, writer):
             task = asyncio.create_task(accept(reader, writer))
@@ -108,7 +114,6 @@ class SubprocessRunner:
             return code, str(message.get("error", ""))
         finally:
             server.close()
-            await server.wait_closed()
             for task in handshakes:
                 task.cancel()
             await asyncio.gather(*handshakes, return_exceptions=True)
@@ -132,6 +137,9 @@ class SubprocessRunner:
                 except (ConnectionError, OSError):
                     pass
             await asyncio.gather(*drains)
+            # Python 3.13+ waits for accepted connections as well as the
+            # listener. Closing our writer after this await deadlocks cleanup.
+            await server.wait_closed()
 
     async def _drain(self, stream: asyncio.StreamReader, path: Path, context: ArtifactContext) -> None:
         remaining = self.config.log_limit_bytes

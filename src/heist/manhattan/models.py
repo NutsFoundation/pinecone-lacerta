@@ -1,4 +1,6 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from types import MappingProxyType
+from collections.abc import Mapping
 from datetime import datetime
 from typing import Any
 
@@ -8,9 +10,11 @@ class HeistDispatchRequest:
     heist_task_guid: str
     processor_identifier: str | None = None
     affinity_processor: str | None = None
+    startup_args: Mapping[str, str] = field(default_factory=dict)
+    request_id: str | None = None
 
     def __post_init__(self) -> None:
-        for field in ("heist_task_guid", "processor_identifier", "affinity_processor"):
+        for field in ("heist_task_guid", "processor_identifier", "affinity_processor", "request_id"):
             value = getattr(self, field)
             if value is not None and not isinstance(value, str):
                 raise ValueError(f"{field} must be a string or null")
@@ -22,13 +26,27 @@ class HeistDispatchRequest:
             if any(ord(character) < 32 for character in normalized):
                 raise ValueError(f"{field} must not contain control characters")
             object.__setattr__(self, field, normalized or None)
+        if not isinstance(self.startup_args, Mapping) or len(self.startup_args) > 32:
+            raise ValueError("startup_args must be a mapping with at most 32 arguments")
+        if any(not isinstance(value, str) or len(value) > 16384 or any(ord(c) < 32 for c in value)
+               for pair in self.startup_args.items() for value in pair):
+            raise ValueError("startup_args must be bounded strings without control characters")
+        if any(not key or len(key) > 128 for key in self.startup_args):
+            raise ValueError("startup_args keys must contain 1 to 128 characters")
+        if sum(len(key) + len(value) for key, value in self.startup_args.items()) > 32768:
+            raise ValueError("startup_args must be at most 32768 characters in total")
+        object.__setattr__(self, "startup_args", MappingProxyType(dict(self.startup_args)))
 
-    def to_dict(self) -> dict[str, str]:
+    def to_dict(self) -> dict[str, Any]:
         body = {"heistTaskGuid": self.heist_task_guid}
         if self.processor_identifier is not None:
             body["processorIdentifier"] = self.processor_identifier
         if self.affinity_processor is not None:
             body["affinityProcessor"] = self.affinity_processor
+        if self.startup_args:
+            body["startupArgs"] = dict(self.startup_args)
+        if self.request_id is not None:
+            body["requestId"] = self.request_id
         return body
 
 
@@ -43,6 +61,8 @@ class HeistDispatchResult:
     image_address: str | None = None
     instance_guid: str | None = None
     ins_root_guid: str | None = None
+    admission_id: str | None = None
+    admission_state: str | None = None
 
     @classmethod
     def from_dict(cls, body: dict[str, Any]) -> "HeistDispatchResult":
@@ -54,6 +74,7 @@ class HeistDispatchResult:
             ("process_id", "processId"), ("heist_name", "heistName"),
             ("image_address", "imageAddress"), ("instance_guid", "instanceGuid"),
             ("ins_root_guid", "insRootGuid"),
+            ("admission_id", "admissionId"), ("admission_state", "admissionState"),
         ):
             value = body.get(wire_name)
             if value is not None and not isinstance(value, str):
